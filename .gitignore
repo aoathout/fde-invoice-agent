@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.cache/
+.env
+!.env.example
+data/
+dist/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Generated eval output. Baselines under evals/baselines are committed.
+evals/results/*
+!evals/results/.gitkeep
