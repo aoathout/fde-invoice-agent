@@ -1,0 +1,1 @@
+{"text":"{\"vendor_name\":\"Northline Plumbing\",\"invoice_number\":\"NP-55\",\"invoice_date\":\"2026-03-06\",\"po_number\":\"PO-3011\",\"currency\":\"USD\",\"total\":\"75.00\",\"line_items\":[{\"description\":\"Pipe section\",\"quantity\":\"3.00\",\"unit_price\":\"25.00\",\"amount\":\"75.00\"}],\"notes\":\"\"}","model":"fixture","input_tokens":0,"output_tokens":0,"cost_usd":"0"}

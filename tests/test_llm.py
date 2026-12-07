@@ -41,7 +41,7 @@ def test_fixture_call_is_cached_and_logged_once_as_spend(tmp_path: Path) -> None
     assert Decimal(rows[0]["cost_usd"]) == Decimal("0")
 
 
-def test_spend_cap_blocks_a_new_call_and_allows_a_cache_hit(tmp_path: Path) -> None:
+def test_positive_cost_is_blocked_at_the_cap_and_cache_hits_are_free(tmp_path: Path) -> None:
     today = date(2026, 12, 6)
     settings = make_settings(tmp_path, daily_spend_cap_usd=Decimal("1.00"))
     client = FixtureLLMClient(settings, today=lambda: today)
@@ -50,11 +50,35 @@ def test_spend_cap_blocks_a_new_call_and_allows_a_cache_hit(tmp_path: Path) -> N
     with settings.llm_cost_log.open("a", encoding="utf-8") as handle:
         line = json.dumps({"day": today.isoformat(), "cached": False, "cost_usd": "1.00"})
         handle.write(line + "\n")
+    paid = LLMRequest(prompt="paid", model="fixture", schema_name=None)
+    digest = request_hash(paid)
+    settings.llm_fixture_dir.mkdir(parents=True)
+    (settings.llm_fixture_dir / f"{digest}.json").write_text(
+        json.dumps(
+            {
+                "text": "{}",
+                "model": "fixture",
+                "input_tokens": 1,
+                "output_tokens": 1,
+                "cost_usd": "0.50",
+            }
+        ),
+        encoding="utf-8",
+    )
 
     cached = client.complete(cached_request)
     assert cached.cached is True
     with pytest.raises(SpendCapExceeded):
-        client.complete(LLMRequest(prompt="new", model="fixture", schema_name=None))
+        client.complete(paid)
+
+
+def test_zero_cap_still_allows_a_zero_cost_fixture(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path, daily_spend_cap_usd=Decimal("0"))
+    response = FixtureLLMClient(settings).complete(
+        LLMRequest(prompt="free", model="fixture", schema_name=None)
+    )
+    assert response.cost_usd == Decimal("0")
+    assert response.fixture is True
 
 
 def test_recorded_fixture_is_returned(tmp_path: Path) -> None:
@@ -85,10 +109,50 @@ def test_request_hash_changes_with_the_prompt() -> None:
     assert first != second
 
 
-def test_live_providers_are_not_wired(tmp_path: Path) -> None:
-    settings = make_settings(tmp_path, llm_provider=LLMProvider.OPENAI)
-    with pytest.raises(NotImplementedError):
-        build_client(settings)
+def test_openai_refuses_when_the_spend_cap_is_zero(tmp_path: Path) -> None:
+    settings = make_settings(
+        tmp_path,
+        llm_provider=LLMProvider.OPENAI,
+        daily_spend_cap_usd=Decimal("0"),
+    )
+    settings = settings.model_copy(update={"llm_api_key": "test-key"})
+    calls: list[str] = []
+
+    def post(url: str, headers: dict[str, str], body: bytes) -> dict[str, object]:
+        calls.append(url)
+        return {}
+
+    client = build_client(settings, post=post)
+    with pytest.raises(SpendCapExceeded):
+        client.complete(
+            LLMRequest(prompt="invoice", model="gpt-4o-mini", schema_name="invoice_extraction")
+        )
+    assert calls == []
+
+
+def test_openai_posts_when_the_cap_allows_it(tmp_path: Path) -> None:
+    settings = make_settings(
+        tmp_path,
+        llm_provider=LLMProvider.OPENAI,
+        daily_spend_cap_usd=Decimal("1"),
+    )
+    settings = settings.model_copy(update={"llm_api_key": "test-key"})
+
+    def post(url: str, headers: dict[str, str], body: bytes) -> dict[str, object]:
+        assert url.endswith("/chat/completions")
+        assert headers["Authorization"] == "Bearer test-key"
+        return {
+            "choices": [{"message": {"content": '{"vendor_name":"Harbor Glass Co"}'}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        }
+
+    client = build_client(settings, post=post)
+    response = client.complete(
+        LLMRequest(prompt="invoice", model="gpt-4o-mini", schema_name="invoice_extraction")
+    )
+    assert response.fixture is False
+    assert "Harbor Glass Co" in response.text
+    assert response.cost_usd > 0
 
 
 def test_unknown_provider_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:

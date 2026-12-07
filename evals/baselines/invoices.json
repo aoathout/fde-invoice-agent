@@ -1,0 +1,11 @@
+{
+  "gold_file": "invoices.jsonl",
+  "case_count": 10,
+  "skipped_placeholders": 0,
+  "scored": 10,
+  "correct_fields": 89,
+  "total_fields": 90,
+  "decision_matches": 10,
+  "escaped_bad_invoices": 0,
+  "note": "Synthetic gold set scored offline with recorded fixtures. One date is intentionally ungrounded, so field accuracy is not 100%. This is not a live-model measurement."
+}

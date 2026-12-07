@@ -1,21 +1,28 @@
-"""Eval runner stub.
+"""Score the synthetic gold set through the real intake pipeline.
 
-Placeholder rows are skipped on purpose, so a green run is not an accuracy
-claim. Adding a real case changes the counts and fails the committed baseline
-until that baseline is updated on purpose.
+Placeholder rows are still skipped. Every other row is ingested with the
+fixture provider, then scored on fields and on the automatic decision.
 """
 
 import argparse
 import sys
+import tempfile
+from decimal import Decimal
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from evals.models import BaselineFile, CaseScore, EvalReport, GoldCase
+from evals.models import BaselineFile, CaseScore, EvalReport, ExpectedExtraction, GoldCase
+from invoice_agent.api import build_store
+from invoice_agent.config import LLMProvider, Settings
+from invoice_agent.domain import InvoiceExtraction, format_money
+from invoice_agent.llm import build_client
+from invoice_agent.paths import repo_root
+from invoice_agent.workflow import ingest_bytes
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_GOLD = REPO_ROOT / "evals" / "gold" / "placeholder.jsonl"
-DEFAULT_BASELINE = REPO_ROOT / "evals" / "baselines" / "placeholder.json"
+DEFAULT_GOLD = REPO_ROOT / "evals" / "gold" / "invoices.jsonl"
+DEFAULT_BASELINE = REPO_ROOT / "evals" / "baselines" / "invoices.json"
 DEFAULT_RESULTS_DIR = REPO_ROOT / "evals" / "results"
 RESULTS_JSON_NAME = "latest.json"
 RESULTS_MARKDOWN_NAME = "latest.md"
@@ -29,10 +36,12 @@ class BaselineMismatchError(Exception):
         self.actual = actual
         super().__init__(
             "eval baseline mismatch: "
-            f"expected {expected.case_count} cases, "
-            f"{expected.skipped_placeholders} skipped, {expected.scored} scored; "
-            f"got {actual.case_count} cases, "
-            f"{actual.skipped_placeholders} skipped, {actual.scored} scored"
+            f"expected cases={expected.case_count} fields={expected.correct_fields}/"
+            f"{expected.total_fields} decisions={expected.decision_matches} "
+            f"escaped={expected.escaped_bad_invoices}; "
+            f"got cases={actual.case_count} fields={actual.correct_fields}/"
+            f"{actual.total_fields} decisions={actual.decision_matches} "
+            f"escaped={actual.escaped_bad_invoices}"
         )
 
 
@@ -54,7 +63,7 @@ def load_gold(path: Path) -> list[GoldCase]:
 
 
 def score_case(case: GoldCase) -> CaseScore:
-    """Score one case. Placeholders are skipped. Real scorers are not written yet."""
+    """Score a placeholder without running the pipeline."""
 
     if case.placeholder:
         return CaseScore(
@@ -63,18 +72,100 @@ def score_case(case: GoldCase) -> CaseScore:
             passed=None,
             reason="synthetic placeholder; not an accuracy measurement",
         )
-    return CaseScore(
-        case_id=case.id,
-        skipped=False,
-        passed=False,
-        reason="no task scorer is implemented yet",
-    )
+    raise RuntimeError("non-placeholder cases are scored by run_eval")
+
+
+def _fields(extraction: InvoiceExtraction | ExpectedExtraction | None) -> dict[str, str]:
+    if isinstance(extraction, ExpectedExtraction):
+        extraction = InvoiceExtraction.model_validate(extraction.model_dump())
+    if extraction is None:
+        return {}
+    fields = {
+        "vendor_name": extraction.vendor_name.strip(),
+        "invoice_number": extraction.invoice_number.strip(),
+        "invoice_date": extraction.invoice_date.strip(),
+        "po_number": extraction.po_number.strip(),
+        "total": format_money(extraction.total),
+    }
+    for index, item in enumerate(extraction.line_items):
+        fields[f"line_{index}_description"] = item.description.strip()
+        fields[f"line_{index}_quantity"] = format_money(item.quantity)
+        fields[f"line_{index}_unit_price"] = format_money(item.unit_price)
+        fields[f"line_{index}_amount"] = format_money(item.amount)
+    return fields
+
+
+def _state_for_action(action: str) -> str:
+    if action == "post":
+        return "posted"
+    if action == "review":
+        return "needs_review"
+    if action == "reject":
+        return "rejected"
+    raise ValueError(f"unknown gold action {action}")
 
 
 def run_eval(gold_path: Path) -> EvalReport:
-    """Score every row in `gold_path` and return the summary."""
+    """Ingest the gold files in order and score fields plus the automatic decision."""
 
-    scores = [score_case(case) for case in load_gold(gold_path)]
+    cases = load_gold(gold_path)
+    scores: list[CaseScore] = []
+    correct_fields = 0
+    total_fields = 0
+    decision_matches = 0
+    escaped_bad = 0
+    with tempfile.TemporaryDirectory() as temporary:
+        settings = Settings(
+            _env_file=None,
+            database_url=f"sqlite:///{temporary}/eval.sqlite",
+            llm_cache_dir=Path(temporary) / "cache",
+            llm_cost_log=Path(temporary) / "cost.jsonl",
+            llm_fixture_dir=repo_root() / "fixtures" / "llm",
+            seed_samples=False,
+            daily_spend_cap_usd=Decimal("0"),
+            llm_provider=LLMProvider.FIXTURE,
+            llm_model="fixture",
+        )
+        store = build_store(settings)
+        client = build_client(settings)
+        for case in cases:
+            if case.placeholder:
+                scores.append(score_case(case))
+                continue
+            document = repo_root() / "samples" / "invoices" / case.input.document_name
+            invoice = ingest_bytes(
+                store,
+                client,
+                model=settings.llm_model,
+                filename=case.input.document_name,
+                data=document.read_bytes(),
+            )
+            expected_fields = _fields(case.expected_extraction)
+            actual_fields = _fields(invoice.extraction)
+            keys = set(expected_fields) | set(actual_fields)
+            hits = sum(1 for key in keys if expected_fields.get(key) == actual_fields.get(key))
+            correct_fields += hits
+            total_fields += len(keys)
+            expected_state = _state_for_action(case.expected_decision.action)
+            expected_codes = sorted(case.expected_decision.reason_codes)
+            actual_codes = sorted(rule.code for rule in invoice.rules if not rule.passed)
+            decision_ok = invoice.state == expected_state and actual_codes == expected_codes
+            if decision_ok:
+                decision_matches += 1
+            if case.expected_decision.action != "post" and invoice.state == "posted":
+                escaped_bad += 1
+            scores.append(
+                CaseScore(
+                    case_id=case.id,
+                    skipped=False,
+                    passed=decision_ok and hits == len(keys),
+                    reason=(
+                        f"fields {hits}/{len(keys)}; "
+                        f"decision {'match' if decision_ok else 'mismatch'} "
+                        f"({invoice.state}: {', '.join(actual_codes) or 'none'})"
+                    ),
+                )
+            )
     skipped = sum(1 for score in scores if score.skipped)
     scored = sum(1 for score in scores if not score.skipped)
     return EvalReport(
@@ -82,6 +173,10 @@ def run_eval(gold_path: Path) -> EvalReport:
         case_count=len(scores),
         skipped_placeholders=skipped,
         scored=scored,
+        correct_fields=correct_fields,
+        total_fields=total_fields,
+        decision_matches=decision_matches,
+        escaped_bad_invoices=escaped_bad,
         cases=scores,
     )
 
@@ -97,8 +192,12 @@ def render_markdown(report: EvalReport) -> str:
         f"- Cases: {report.case_count}",
         f"- Skipped placeholders: {report.skipped_placeholders}",
         f"- Scored: {report.scored}",
+        f"- Field exact matches: {report.correct_fields}/{report.total_fields}",
+        f"- Decision matches: {report.decision_matches}",
+        f"- Escaped bad invoices: {report.escaped_bad_invoices}",
         "",
-        "Skipped rows are synthetic placeholders. This report is not an accuracy number.",
+        "Field accuracy is exact match on vendor, number, date, PO, total, and each line.",
+        "Escaped bad invoices are cases that should not auto-post and did.",
         "",
         "| Case | Skipped | Passed | Reason |",
         "| --- | --- | --- | --- |",
@@ -130,6 +229,10 @@ def check_baseline(report: EvalReport, baseline_path: Path) -> None:
         and report.case_count == expected.case_count
         and report.skipped_placeholders == expected.skipped_placeholders
         and report.scored == expected.scored
+        and report.correct_fields == expected.correct_fields
+        and report.total_fields == expected.total_fields
+        and report.decision_matches == expected.decision_matches
+        and report.escaped_bad_invoices == expected.escaped_bad_invoices
     )
     if not matches:
         raise BaselineMismatchError(expected, report)

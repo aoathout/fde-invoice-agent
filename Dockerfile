@@ -12,6 +12,9 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
+COPY samples ./samples
+COPY fixtures ./fixtures
+COPY evals/baselines ./evals/baselines
 
 RUN uv sync --frozen --no-dev
 

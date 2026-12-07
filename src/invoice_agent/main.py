@@ -1,13 +1,15 @@
-"""HTTP skeleton: a home page and a health check. No invoice workflow yet."""
+"""Invoice intake API: health, sample seeding, and the review routes."""
 
 import html
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from invoice_agent import __version__
+from invoice_agent.api import CORS_ORIGINS, lifespan_for, register_routes
 from invoice_agent.config import Settings
 from invoice_agent.constants import HEALTH_PATH, SERVICE_NAME, SERVICE_TITLE
 from invoice_agent.logging import RequestContextMiddleware, configure_logging
@@ -52,13 +54,15 @@ def render_home(settings: Settings) -> str:
     <p>Forward-deployed portfolio · Project 3</p>
     <h1>{title}</h1>
     <p>
-      Status: planning and foundations. This process is up.
-      Extraction, validation, and ledger posting are the next phase.
+      Status: MVP. This API extracts sample invoices, validates them, and posts
+      the clean ones. The review queue is the Next.js app on port 3000.
     </p>
     <ul>
       <li>Environment: {environment}</li>
-      <li>Model access: {provider}, with no network calls in the default setup</li>
+      <li>Model access: {provider}</li>
       <li><a href="{HEALTH_PATH}">Health check</a></li>
+      <li><a href="/api/invoices">Invoice queue JSON</a></li>
+      <li><a href="/api/export/quickbooks">QuickBooks-style export</a></li>
     </ul>
     <p>The plan lives in <code>docs/PLAN.md</code>.</p>
   </main>
@@ -75,9 +79,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title=SERVICE_TITLE,
         version=__version__,
-        summary="Foundations skeleton. Extraction, validation, and ledger posting come later.",
+        summary="Extract invoices, validate them in code, and queue the exceptions.",
+        lifespan=lifespan_for(resolved),
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(CORS_ORIGINS),
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
     app.add_middleware(RequestContextMiddleware)
+    register_routes(app, resolved)
 
     @app.get(HEALTH_PATH, response_model=HealthResponse)
     def health() -> HealthResponse:
