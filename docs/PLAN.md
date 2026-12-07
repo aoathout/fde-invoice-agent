@@ -4,7 +4,7 @@ This file is the Project 3 portion of the 5 Dec 2026 scoping plan ("FDE portfoli
 
 The original plan recommended one public monorepo. This portfolio uses three repos. That adaptation, and every choice the plan left open, is recorded in [DECISIONS.md](./DECISIONS.md). The other two projects are summarized in [PORTFOLIO.md](./PORTFOLIO.md).
 
-Effort figures below are the plan's estimates for one experienced engineer directing coding agents, not measurements. Expect about plus or minus 40 percent. None of the accuracy targets are measured yet.
+Effort figures below are the plan's estimates for one experienced engineer directing coding agents, not measurements. Expect about plus or minus 40 percent. The MVP gold set, scored later on authored invoices, is recorded in `evals/baselines/invoices.json`: 89/90 fields exact, 10/10 decisions, 0 bad invoices auto-posted. Those numbers are not the FATURA baseline the plan originally described.
 
 A link recheck from this environment on 6 Dec 2026 is noted under [Assumptions and open risks](#assumptions-and-open-risks). The original caveats stay in force, including unverified links and demo spend caps.
 

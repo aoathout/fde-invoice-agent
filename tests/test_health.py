@@ -30,5 +30,5 @@ def test_home_page_names_the_engagement() -> None:
 
     assert response.status_code == 200
     assert SERVICE_TITLE in response.text
-    assert "next phase" in response.text
+    assert "review queue" in response.text
     assert HEALTH_PATH in response.text

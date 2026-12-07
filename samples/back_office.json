@@ -1,0 +1,47 @@
+{
+  "vendors": [
+    {"vendor_id": "V-100", "name": "Harbor Glass Co", "property": "The Cedar"},
+    {"vendor_id": "V-200", "name": "Summit Electric", "property": "Ridge Court"},
+    {"vendor_id": "V-300", "name": "Northline Plumbing", "property": "Maple House"}
+  ],
+  "purchase_orders": [
+    {
+      "po_number": "PO-1001",
+      "vendor_name": "Harbor Glass Co",
+      "property": "The Cedar",
+      "lines": [
+        {"description": "Lobby window repair", "quantity": "2.00", "unit_price": "150.00"}
+      ]
+    },
+    {
+      "po_number": "PO-2044",
+      "vendor_name": "Summit Electric",
+      "property": "Ridge Court",
+      "lines": [
+        {"description": "Common-area lighting", "quantity": "4.00", "unit_price": "80.00"}
+      ]
+    },
+    {
+      "po_number": "PO-3010",
+      "vendor_name": "Northline Plumbing",
+      "property": "Maple House",
+      "lines": [
+        {"description": "Boiler valve", "quantity": "1.00", "unit_price": "420.00"}
+      ]
+    },
+    {
+      "po_number": "PO-3011",
+      "vendor_name": "Northline Plumbing",
+      "property": "Maple House",
+      "lines": [
+        {"description": "Pipe section", "quantity": "3.00", "unit_price": "25.00"}
+      ]
+    }
+  ],
+  "receipts": [
+    {"po_number": "PO-1001", "description": "Lobby window repair", "quantity_received": "2.00"},
+    {"po_number": "PO-2044", "description": "Common-area lighting", "quantity_received": "4.00"},
+    {"po_number": "PO-3010", "description": "Boiler valve", "quantity_received": "1.00"},
+    {"po_number": "PO-3011", "description": "Pipe section", "quantity_received": "2.00"}
+  ]
+}

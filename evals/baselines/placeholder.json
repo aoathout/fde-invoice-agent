@@ -1,7 +1,0 @@
-{
-  "gold_file": "placeholder.jsonl",
-  "case_count": 1,
-  "skipped_placeholders": 1,
-  "scored": 0,
-  "note": "Skeleton baseline. The only row is a synthetic placeholder and is not an accuracy measurement."
-}

@@ -1,5 +1,6 @@
-"""The eval skeleton loads the placeholder gold row and matches its baseline."""
+"""Gold-set scoring: placeholders skip, and the committed baseline matches a fresh run."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -15,39 +16,38 @@ from evals.runner import (
     write_results,
 )
 from invoice_agent.constants import SYNTHETIC_MARKER
-from invoice_agent.synth import PLACEHOLDER_VENDOR_NAME
 
 
-def test_placeholder_gold_is_synthetic_and_unscored(tmp_path: Path) -> None:
+def test_committed_gold_matches_the_baseline(tmp_path: Path) -> None:
     cases = load_gold(DEFAULT_GOLD)
-    assert len(cases) == 1
-    case = cases[0]
-    assert case.schema_version == GOLD_SCHEMA_VERSION
-    assert case.placeholder is True
-    assert case.synthetic is True
-    assert SYNTHETIC_MARKER in case.notes
-    assert case.expected_extraction.vendor_name == PLACEHOLDER_VENDOR_NAME
-    assert case.expected_decision.action == "review"
+    assert cases
+    assert all(case.schema_version == GOLD_SCHEMA_VERSION for case in cases)
+    assert all(case.placeholder is False and case.synthetic is True for case in cases)
+    assert all(SYNTHETIC_MARKER in case.notes for case in cases)
 
     report = run_eval(DEFAULT_GOLD)
-    assert report.case_count == 1
+    check_baseline(report, DEFAULT_BASELINE)
+    assert report.escaped_bad_invoices == 0
+    assert report.decision_matches == report.scored
+    assert report.correct_fields < report.total_fields
+    write_results(report, tmp_path)
+    summary = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
+    assert summary["escaped_bad_invoices"] == 0
+
+
+def test_placeholder_rows_are_skipped(tmp_path: Path) -> None:
+    real = load_gold(DEFAULT_GOLD)[0]
+    placeholder = real.model_copy(
+        update={
+            "id": "synthetic-placeholder",
+            "placeholder": True,
+            "notes": "SYNTHETIC placeholder",
+        }
+    )
+    gold_path = tmp_path / "gold.jsonl"
+    gold_path.write_text(placeholder.model_dump_json() + "\n", encoding="utf-8")
+    report = run_eval(gold_path)
     assert report.skipped_placeholders == 1
     assert report.scored == 0
-    check_baseline(report, DEFAULT_BASELINE)
-    write_results(report, tmp_path)
-    assert (tmp_path / "latest.json").exists()
-    assert "not an accuracy number" in (tmp_path / "latest.md").read_text(encoding="utf-8")
-
-
-def test_a_real_case_misses_the_placeholder_baseline(tmp_path: Path) -> None:
-    gold_path = tmp_path / "gold.jsonl"
-    real = load_gold(DEFAULT_GOLD)[0].model_copy(
-        update={"id": "not-a-placeholder", "placeholder": False, "synthetic": True}
-    )
-    gold_path.write_text(real.model_dump_json() + "\n", encoding="utf-8")
-
-    report = run_eval(gold_path)
-    assert report.scored == 1
-    assert report.cases[0].passed is False
     with pytest.raises(BaselineMismatchError):
         check_baseline(report, DEFAULT_BASELINE)

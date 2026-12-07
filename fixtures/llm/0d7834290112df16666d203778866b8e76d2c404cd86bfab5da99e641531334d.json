@@ -1,0 +1,1 @@
+{"text":"{\"vendor_name\":\"Quick Pay Services\",\"invoice_number\":\"QP-9\",\"invoice_date\":\"2026-03-07\",\"po_number\":\"PO-0000\",\"currency\":\"USD\",\"total\":\"100.00\",\"line_items\":[{\"description\":\"Consulting\",\"quantity\":\"1.00\",\"unit_price\":\"100.00\",\"amount\":\"100.00\"}],\"notes\":\"\"}","model":"fixture","input_tokens":0,"output_tokens":0,"cost_usd":"0"}

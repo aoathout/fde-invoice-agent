@@ -24,9 +24,11 @@ class ExpectedExtraction(BaseModel):
     vendor_name: str
     invoice_number: str
     invoice_date: str
-    currency: str
+    po_number: str = ""
+    currency: str = "USD"
     total: str
     line_items: list[GoldLineItem]
+    notes: str = ""
 
 
 class ExpectedDecision(BaseModel):
@@ -85,6 +87,10 @@ class EvalReport(BaseModel):
     case_count: int
     skipped_placeholders: int
     scored: int
+    correct_fields: int
+    total_fields: int
+    decision_matches: int
+    escaped_bad_invoices: int
     cases: list[CaseScore]
 
 
@@ -97,4 +103,8 @@ class BaselineFile(BaseModel):
     case_count: int
     skipped_placeholders: int
     scored: int
+    correct_fields: int
+    total_fields: int
+    decision_matches: int
+    escaped_bad_invoices: int
     note: str
